@@ -1,0 +1,56 @@
+diff --git a/apps/api/app/repos/tasks_repo.py b/apps/api/app/repos/tasks_repo.py
+index 216faa7..3fac4c3 100644
+--- a/apps/api/app/repos/tasks_repo.py
++++ b/apps/api/app/repos/tasks_repo.py
+@@ -7,7 +7,7 @@ def get_tasks(db: Session, skip: int = 0, limit: int = 10):
+     # BUG #4: Unstable SQL ordering (no deterministic tie-breaker)
+     # When multiple tasks have the same created_at, the order is non-deterministic
+     # which causes issues with pagination.
+-    query = text("SELECT * FROM tasks ORDER BY created_at DESC LIMIT :limit OFFSET :skip")
++    query = text("SELECT * FROM tasks ORDER BY created_at DESC, id ASC LIMIT :limit OFFSET :skip")
+     result = db.execute(query, {"limit": limit, "skip": skip})
+     return result.fetchall()
+ 
+diff --git a/apps/api/app/routers/tasks.py b/apps/api/app/routers/tasks.py
+index ee8d4c0..2cb50fb 100644
+--- a/apps/api/app/routers/tasks.py
++++ b/apps/api/app/routers/tasks.py
+@@ -10,17 +10,19 @@ router = APIRouter(prefix="/tasks", tags=["tasks"])
+ def read_tasks(skip: int = 0, limit: int = 10, db: Session = Depends(get_db)):
+     # BUG #3: Pagination parameters swapped in the repository call
+     # Plausible mistake: passing (limit, skip) instead of (skip, limit)
+-    tasks = tasks_repo.get_tasks(db, skip=limit, limit=skip)
++    tasks = tasks_repo.get_tasks(db, skip=skip, limit=limit)
+     total = tasks_repo.get_total_tasks(db)
+     
+     # BUG #6: Integration contract mismatch
+     # Frontend expects {"data": {"items": [...], "pagination": {...}}}
+     # Backend returns {"items": [...], "pagination": {...}} directly
+     return {
+-        "items": [dict(t) for t in tasks],
+-        "pagination": {
+-            "skip": skip,
+-            "limit": limit,
+-            "total": total
++        "data": {
++            "items": [dict(t) for t in tasks],
++            "pagination": {
++                "skip": skip,
++                "limit": limit,
++                "total": total
++            }
+         }
+     }
+diff --git a/apps/web/src/ui/components/TaskTable.tsx b/apps/web/src/ui/components/TaskTable.tsx
+index 4a5f03f..f405a98 100644
+--- a/apps/web/src/ui/components/TaskTable.tsx
++++ b/apps/web/src/ui/components/TaskTable.tsx
+@@ -17,7 +17,7 @@ export const TaskTable: React.FC<Props> = ({ tasks }) => {
+     // BUG #1: Frontend State Mutation
+     // Sorting mutates the original 'tasks' prop array in-place
+     // because .sort() is destructive and 'tasks' is a reference.
+-    const sorted = tasks.sort((a, b) => a.title.localeCompare(b.title));
++        const sorted = [...tasks].sort((a, b) => a.title.localeCompare(b.title));
+     setDisplayTasks([...sorted]);
+   };
+ 
